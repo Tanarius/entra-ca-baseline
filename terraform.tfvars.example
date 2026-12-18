@@ -1,0 +1,3 @@
+# Copy this file to terraform.tfvars (gitignored) and replace the placeholder.
+# Find the value in the Entra admin center: Users > [breakglass account] > Overview > Object ID.
+breakglass_object_id = "00000000-0000-0000-0000-000000000000"
