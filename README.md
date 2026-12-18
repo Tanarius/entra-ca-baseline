@@ -2,7 +2,7 @@
 
 A Microsoft Entra ID **Conditional Access baseline managed as code with Terraform**, built in a lab tenant as a hands-on way to learn Terraform and identity-as-code.
 
-> **Status: in progress.** The provider and input variables are in place. Bringing the existing portal-built policies under Terraform is next. See [Roadmap](#roadmap).
+> **Status: in progress.** Both portal-built policies are imported and `terraform plan` reports no changes. The breakglass exclusion group is next. See [Roadmap](#roadmap).
 
 ## What it will manage
 
@@ -48,7 +48,7 @@ Always read `terraform plan` before applying, and confirm breakglass stays exclu
 
 - [x] **Provider:** azuread v3, credentials from environment variables
 - [x] **Variables:** breakglass Object ID as an input, with an example file
-- [ ] **Import the two existing policies:** `import` blocks plus `terraform plan -generate-config-out`, tidied into `policies.tf` until `plan` reports no changes
+- [x] **Import the two existing policies:** `import` blocks plus `terraform plan -generate-config-out`, tidied into `policies.tf` until `plan` reports no changes
 - [ ] **Breakglass exclusion group:** `groups.tf` with the group and its member, added to both policies alongside the direct user exclusion
 - [ ] **Require MFA for admins:** new report-only policy targeting the six admin role template IDs (Global, Privileged Role, Security, Conditional Access, Exchange and User Administrator), held in a readable `locals.tf` map
 - [ ] **Outputs and drift:** each policy's name and state as outputs, plus a drift demo (change a setting in the portal and watch `plan` catch it)

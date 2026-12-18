@@ -1,3 +1,8 @@
 # Copy this file to terraform.tfvars (gitignored) and replace the placeholder.
 # Find the value in the Entra admin center: Users > [breakglass account] > Overview > Object ID.
 breakglass_object_id = "00000000-0000-0000-0000-000000000000"
+
+# IDs of the two policies built in the portal, from:
+# az rest --method get --url https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies --query "value[].{name:displayName,id:id,state:state}"
+require_mfa_policy_id       = "00000000-0000-0000-0000-000000000000"
+block_legacy_auth_policy_id = "00000000-0000-0000-0000-000000000000"
