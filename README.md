@@ -2,9 +2,9 @@
 
 A Microsoft Entra ID **Conditional Access baseline managed as code with Terraform**, built in a lab tenant as a hands-on way to learn Terraform and identity-as-code.
 
-> **Status: in progress.** All three policies are managed by Terraform, breakglass is excluded via a dedicated group, and `terraform plan` reports no changes. Outputs, a drift demo and an independent cross-check are done; screenshots and final write-up are next. See [Roadmap](#roadmap).
+> **Status: in progress.** All three policies are managed by Terraform, breakglass is excluded via a dedicated group, and `terraform plan` reports no changes. Outputs, a drift demo, an independent cross-check and screenshots are done. Only teardown remains. See [Roadmap](#roadmap).
 
-## What it will manage
+## What it manages
 
 | Policy | State | What it does |
 |---|---|---|
@@ -49,6 +49,30 @@ terraform apply
 
 Always read `terraform plan` before applying, and confirm breakglass stays excluded from every policy.
 
+## Screenshots
+
+Taken after all three policies were applied. Before the lab started, only the first two existed (built by hand) and breakglass was excluded as a single user.
+
+**The baseline in the portal:** one policy enforced, two report-only.
+
+![Conditional Access policy list](docs/screenshots/01-policy-list.png)
+
+**Require MFA for all users:** On, with breakglass excluded both directly and through the group.
+
+![Require MFA for all users: exclusions](docs/screenshots/02-mfa-all-users-exclusions.png)
+
+**Require MFA for admin roles:** report-only, six roles, breakglass group excluded.
+
+![Require MFA for admin roles](docs/screenshots/03-mfa-admin-roles.png)
+
+**The breakglass exclusion group:** one member, managed by Terraform.
+
+![CA - Exclude - Breakglass group](docs/screenshots/04-breakglass-group.png)
+
+**Code and tenant in sync:** `terraform plan` after the final apply.
+
+![terraform plan: no changes](docs/screenshots/05-plan-no-changes.png)
+
 ## Roadmap
 
 - [x] **Provider:** azuread v3, credentials from environment variables
@@ -58,7 +82,7 @@ Always read `terraform plan` before applying, and confirm breakglass stays exclu
 - [x] **Require MFA for admins:** new report-only policy targeting the six admin role template IDs (Global, Privileged Role, Security, Conditional Access, Exchange and User Administrator), held in a readable `locals.tf` map
 - [x] **Outputs and drift:** each policy's name and state as outputs, plus a drift demo (change a setting in the portal and watch `plan` catch it)
 - [x] **Cross-check with my own tooling:** compare the deployed policies against the `conditional_access_summary` tool in my [m365-admin MCP server](#related), so a second, independent reader confirms the code matches the tenant
-- [ ] **Before/after screenshots and final write-up**
+- [x] **Screenshots** (after state; the before state is described above)
 - [ ] **Teardown:** `terraform destroy` before the lab tenant's trial ends
 
 ## Related
