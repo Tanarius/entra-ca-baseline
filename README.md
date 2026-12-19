@@ -2,7 +2,7 @@
 
 A Microsoft Entra ID **Conditional Access baseline managed as code with Terraform**, built in a lab tenant as a hands-on way to learn Terraform and identity-as-code.
 
-> **Status: in progress.** Both portal-built policies are imported and `terraform plan` reports no changes. The breakglass exclusion group is next. See [Roadmap](#roadmap).
+> **Status: in progress.** All three policies are managed by Terraform, breakglass is excluded via a dedicated group, and `terraform plan` reports no changes. Outputs and a drift demo are next. See [Roadmap](#roadmap).
 
 ## What it will manage
 
@@ -29,6 +29,10 @@ The first two policies were built by hand in the Entra admin center. They will b
 | `.terraform.lock.hcl` | Locks the exact provider version and checksum so every run uses the same build. |
 | `variables.tf` | Declares `breakglass_object_id`, with no default, so Terraform won't run without it. |
 | `terraform.tfvars.example` | Placeholder showing which values to supply. Copy it to `terraform.tfvars`. |
+| `imports.tf` | `import` blocks that adopted the two portal-built policies into state (v3 path-style IDs built from variables). |
+| `policies.tf` | The three Conditional Access policies. |
+| `groups.tf` | The `CA - Exclude - Breakglass` security group and its breakglass member. |
+| `locals.tf` | Readable map of the six admin role template IDs, verified against Microsoft's built-in roles reference. |
 
 ## How to run
 
@@ -49,8 +53,8 @@ Always read `terraform plan` before applying, and confirm breakglass stays exclu
 - [x] **Provider:** azuread v3, credentials from environment variables
 - [x] **Variables:** breakglass Object ID as an input, with an example file
 - [x] **Import the two existing policies:** `import` blocks plus `terraform plan -generate-config-out`, tidied into `policies.tf` until `plan` reports no changes
-- [ ] **Breakglass exclusion group:** `groups.tf` with the group and its member, added to both policies alongside the direct user exclusion
-- [ ] **Require MFA for admins:** new report-only policy targeting the six admin role template IDs (Global, Privileged Role, Security, Conditional Access, Exchange and User Administrator), held in a readable `locals.tf` map
+- [x] **Breakglass exclusion group:** `groups.tf` with the group and its member, added to both policies alongside the direct user exclusion
+- [x] **Require MFA for admins:** new report-only policy targeting the six admin role template IDs (Global, Privileged Role, Security, Conditional Access, Exchange and User Administrator), held in a readable `locals.tf` map
 - [ ] **Outputs and drift:** each policy's name and state as outputs, plus a drift demo (change a setting in the portal and watch `plan` catch it)
 - [ ] **Cross-check with my own tooling:** compare the deployed policies against the `conditional_access_summary` tool in my [m365-admin MCP server](#related), so a second, independent reader confirms the code matches the tenant
 - [ ] **Before/after screenshots and final write-up**
