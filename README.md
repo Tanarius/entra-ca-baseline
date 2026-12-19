@@ -12,12 +12,12 @@ A Microsoft Entra ID **Conditional Access baseline managed as code with Terrafor
 | Block legacy authentication | Report-only | Blocks Exchange ActiveSync and "other clients" (protocols that can't do MFA). Breakglass is excluded. |
 | Require MFA for admin roles | Report-only (new) | Targets six privileged directory roles. Breakglass is excluded. |
 
-The first two policies were built by hand in the Entra admin center. They will be **imported** into Terraform rather than recreated, so Terraform takes ownership without duplicating them.
+The first two policies were built by hand in the Entra admin center. They were **imported** into Terraform rather than recreated, so Terraform took ownership without duplicating them.
 
 ## Safety choices
 
 - **Report-only for anything new.** New policies use `enabledForReportingButNotEnforced`, so their impact shows up in the sign-in logs before anything is enforced. The one policy already on stays on.
-- **Breakglass is always excluded.** An emergency-access account sits outside every policy so the tenant can never be fully locked out. Its exclusion will move to a dedicated group (`CA - Exclude - Breakglass`). During the switch the direct user exclusion stays in place too, so breakglass is never covered at any moment.
+- **Breakglass is always excluded.** An emergency-access account sits outside every policy so the tenant can never be fully locked out. It is excluded through a dedicated group (`CA - Exclude - Breakglass`). The direct user exclusion is kept alongside the group for now, so breakglass is never covered at any point during the switch.
 - **A separate, least-privilege app.** Terraform signs in as its own app registration with only the Graph permissions it needs (`Policy.ReadWrite.ConditionalAccess`, `Policy.Read.All`, `Group.ReadWrite.All`), not as a person's admin account.
 - **No secrets or tenant details in git.** Credentials come from the `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_CLIENT_SECRET` environment variables. Tenant-specific IDs live in a gitignored `terraform.tfvars`. State files are gitignored.
 
@@ -27,7 +27,7 @@ The first two policies were built by hand in the Entra admin center. They will b
 |---|---|
 | `providers.tf` | Pins the `hashicorp/azuread` provider to `~> 3.0`. The empty provider block reads credentials from the environment. |
 | `.terraform.lock.hcl` | Locks the exact provider version and checksum so every run uses the same build. |
-| `variables.tf` | Declares `breakglass_object_id`, with no default, so Terraform won't run without it. |
+| `variables.tf` | Declares `breakglass_object_id` and the IDs of the two imported policies, with no defaults, so Terraform won't run without them. |
 | `terraform.tfvars.example` | Placeholder showing which values to supply. Copy it to `terraform.tfvars`. |
 | `imports.tf` | `import` blocks that adopted the two portal-built policies into state (v3 path-style IDs built from variables). |
 | `policies.tf` | The three Conditional Access policies. |
@@ -83,6 +83,7 @@ Taken after all three policies were applied. Before the lab started, only the fi
 - [x] **Outputs and drift:** each policy's name and state as outputs, plus a drift demo (change a setting in the portal and watch `plan` catch it)
 - [x] **Cross-check with my own tooling:** compare the deployed policies against the `conditional_access_summary` tool in my [m365-admin MCP server](#related), so a second, independent reader confirms the code matches the tenant
 - [x] **Screenshots** (after state; the before state is described above)
+- [ ] **Finish the breakglass switch:** remove the direct user exclusion so the group is the only exclusion, and confirm with `plan`
 - [ ] **Teardown:** `terraform destroy` before the lab tenant's trial ends
 
 ## Related
