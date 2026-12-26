@@ -17,7 +17,7 @@ The first two policies were built by hand in the Entra admin center. They were *
 ## Safety choices
 
 - **Report-only for anything new.** New policies use `enabledForReportingButNotEnforced`, so their impact shows up in the sign-in logs before anything is enforced. The one policy already on stays on.
-- **Breakglass is always excluded.** An emergency-access account sits outside every policy so the tenant can never be fully locked out. It is excluded through a dedicated group (`CA - Exclude - Breakglass`). The direct user exclusion is kept alongside the group for now, so breakglass is never covered at any point during the switch.
+- **Breakglass is always excluded.** An emergency-access account sits outside every policy so the tenant can never be fully locked out. It is excluded through a dedicated group (`CA - Exclude - Breakglass`). During the switch the direct user exclusion was kept alongside the group, so breakglass was never covered at any point; once the group was in place everywhere, the direct exclusion was removed.
 - **A separate, least-privilege app.** Terraform signs in as its own app registration with only the Graph permissions it needs (`Policy.ReadWrite.ConditionalAccess`, `Policy.Read.All`, `Group.ReadWrite.All`), not as a person's admin account.
 - **No secrets or tenant details in git.** Locally, credentials come from the `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_CLIENT_SECRET` environment variables. In the pipeline there is no Entra secret at all (see [Pipeline](#pipeline)). Tenant-specific IDs live in a gitignored `terraform.tfvars` or in GitHub repository variables. State lives in HCP Terraform, not in git.
 
@@ -133,7 +133,7 @@ Taken after all three policies were applied. Before the lab started, only the fi
 - [ ] **Pipeline:** GitHub Actions with OIDC sign-in (immutable subjects), plan comment on every pull request, apply gated behind approval in a `production` environment
 - [ ] **Drift detection:** daily scheduled plan that opens an issue when the tenant no longer matches the code
 - [ ] **Reusable module:** one `ca-policy` module called with `for_each`, existing policies moved in state with `moved` blocks (plan shows 0 to destroy)
-- [ ] **Finish the breakglass switch:** remove the direct user exclusion so the group is the only exclusion, and confirm with `plan`
+- [x] **Finish the breakglass switch:** remove the direct user exclusion so the group is the only exclusion, and confirm with `plan`
 - [ ] **Teardown:** `terraform destroy` before the lab tenant's trial ends
 
 ## Related
