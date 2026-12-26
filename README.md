@@ -33,7 +33,9 @@ The first two policies were built by hand in the Entra admin center. They were *
 | `.terraform.lock.hcl` | Locks the exact provider version and checksum so every run uses the same build. |
 | `variables.tf` | Declares `breakglass_object_id` with no default, so Terraform won't run without it. |
 | `terraform.tfvars.example` | Placeholder showing which values to supply. Copy it to `terraform.tfvars`. |
-| `policies.tf` | The three Conditional Access policies. |
+| `policies.tf` | The three Conditional Access policies as a `locals` map, passed to the module with `for_each`. |
+| `modules/ca-policy/` | Reusable module for one Conditional Access policy. Defaults to report-only and refuses an empty exclusion list, so no policy can ship without the breakglass group. |
+| `moved.tf` | `moved` blocks that told Terraform the existing policies now live inside the module, so it moved them in state instead of destroying and recreating them. |
 | `groups.tf` | The `CA - Exclude - Breakglass` security group and its breakglass member. |
 | `outputs.tf` | Prints each policy's display name and state after every apply (`terraform output` any time). |
 | `locals.tf` | Readable map of the six admin role template IDs, verified against Microsoft's built-in roles reference. |
