@@ -26,7 +26,10 @@ The first two policies were built by hand in the Entra admin center. They were *
 | File | Purpose |
 |---|---|
 | `providers.tf` | Pins the `hashicorp/azuread` provider to `~> 3.0` and points state at the HCP Terraform workspace (`cloud` block). The empty provider block reads credentials from the environment. |
-| `.github/workflows/terraform.yml` | The pipeline: format, init and validate on every change, a plan posted to each pull request, and an apply that only runs manually after approval. |
+| `.github/workflows/` | `terraform.yml` (check, plan on PRs, gated apply), `drift.yml` (daily drift detection), `destroy.yml` (gated teardown). |
+| `.tflint.hcl` | Linter config: the Terraform plugin's recommended rules. |
+| `.github/dependabot.yml` | Weekly update PRs for the GitHub Actions and the azuread provider. |
+| `.github/pull_request_template.md` | Safety checklist every change is reviewed against. |
 | `.terraform.lock.hcl` | Locks the exact provider version and checksum so every run uses the same build. |
 | `variables.tf` | Declares `breakglass_object_id` with no default, so Terraform won't run without it. |
 | `terraform.tfvars.example` | Placeholder showing which values to supply. Copy it to `terraform.tfvars`. |
@@ -37,24 +40,45 @@ The first two policies were built by hand in the Entra admin center. They were *
 
 ## Pipeline
 
-Changes go through a pull request, the same way a team would run it.
+Changes go through a pull request, the same way a team would run it. Nothing in the tenant changes until I approve it.
 
-1. **Every pull request and push:** `terraform fmt -check`, `init` and `validate`.
-2. **Pull requests:** `terraform plan`, then a short comment on the PR with the summary line and the resource addresses. The repo is public, so the raw plan (which shows object IDs) is never posted.
-3. **Apply:** manual only (`workflow_dispatch` on `main`), in a GitHub environment named `production` that requires my approval. Apply never runs on a pull request.
+```mermaid
+flowchart LR
+    PR[Pull request] --> C[check<br/>fmt, validate, tflint<br/>no credentials]
+    C --> P[plan<br/>OIDC sign-in<br/>summary posted to PR]
+    P --> M[Merge to main]
+    M --> A[apply<br/>manual run]
+    A --> G{Approval<br/>production env}
+    G -->|approved| T[(Entra tenant)]
+    S[Daily schedule] --> D[drift check<br/>plan only] -->|differences| I[Issue opened]
+    P -. state + lock .- H[(HCP Terraform)]
+    A -. state + lock .- H
+    D -. state + lock .- H
+```
 
-**How it signs in.** The runner asks GitHub for a short-lived OIDC token. A federated credential on the Terraform app registration trusts tokens from this repo, only for pull requests and the `production` environment. Entra swaps the token for an access token that lasts about an hour. No client secret is stored in GitHub.
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `terraform.yml` / check | Every pull request and push | `fmt -check`, `init -backend=false`, `validate`, `tflint`. Needs no token or secret, so it is safe on any PR. |
+| `terraform.yml` / plan | Pull requests from this repo | Signs in with OIDC, runs `plan`, and keeps one comment on the PR updated with the summary line and resource addresses. The raw plan is never posted, because the repo is public and it shows object IDs. |
+| `terraform.yml` / apply | Manual (`workflow_dispatch`) on `main` | Waits for approval in the `production` environment, then applies exactly the plan it just showed. Apply never runs on a pull request. |
+| `drift.yml` | Daily, or manual | Plan with `-detailed-exitcode`. If the tenant no longer matches the code (someone edited a policy in the portal), it opens an issue labelled `drift`, and closes it once the drift is gone. |
+| `destroy.yml` | Manual, with a typed confirmation | Teardown before the lab tenant's trial ends. Same approval gate as apply. |
 
-**Where state lives.** An HCP Terraform workspace in Local execution mode: it stores and locks the state, and Terraform itself runs on the runner. A CI runner is a fresh machine every time, so it can't use state from a laptop, and the lock stops two runs writing at once. The runner reaches HCP Terraform with an API token stored as a GitHub secret. That is the one secret in the setup, and it reaches state storage only, not Entra.
+**How it signs in to Entra.** The runner asks GitHub for a short-lived OIDC token. A federated credential on the Terraform app registration trusts tokens from this repository, and only in three contexts: pull requests, the `production` environment, and the `drift-check` environment. Entra swaps the token for an access token that lasts about an hour. No Entra client secret is stored in GitHub.
+
+The federated credentials use GitHub's **immutable subject** format, which includes the numeric owner and repository IDs, for example `repo:Tanarius@<owner-id>/entra-ca-baseline@<repo-id>:environment:production`. A name-only subject (`repo:Tanarius/entra-ca-baseline:...`) could later be matched by a different repository if this one were renamed or deleted and the name reused. The IDs are never reused, so the trust stays tied to this exact repository.
+
+**Where state lives.** An HCP Terraform workspace in Local execution mode: it stores and locks the state, and Terraform itself runs on the runner. A CI runner is a fresh machine every time, so it can't use state from a laptop, and the lock stops two runs writing at once. The runner reaches HCP Terraform with an API token stored as a GitHub secret. That is the one secret in the setup, and it reaches state storage only, not Entra. In a Microsoft-only shop, Azure Storage with Entra auth would remove that secret too.
 
 **Settings it needs** (none of these are in the repo):
 
 | Where | Name | Notes |
 |---|---|---|
-| Entra, Terraform app, federated credentials | Pull request, and Environment `production` | Issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange` |
+| Entra, Terraform app, federated credentials | Pull request; Environment `production`; Environment `drift-check` | Issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, immutable subjects |
 | GitHub repository variables | `ARM_CLIENT_ID`, `ARM_TENANT_ID`, `BREAKGLASS_OBJECT_ID` | Identifiers, not credentials |
 | GitHub repository secret | `TF_API_TOKEN` | HCP Terraform token for state |
-| GitHub environment | `production` | Required reviewer: me |
+| GitHub environment `production` | Required reviewer, `main` only, no admin bypass | Gates apply and destroy |
+| GitHub environment `drift-check` | `main` only | Plan-only drift detection |
 
 ## How to run
 
@@ -106,7 +130,8 @@ Taken after all three policies were applied. Before the lab started, only the fi
 - [x] **Cross-check with my own tooling:** compare the deployed policies against the `conditional_access_summary` tool in my [m365-admin MCP server](#related), so a second, independent reader confirms the code matches the tenant
 - [x] **Screenshots** (after state; the before state is described above)
 - [ ] **Remote state:** HCP Terraform workspace in Local execution mode, local state migrated, `plan` still reports no changes
-- [ ] **Pipeline:** GitHub Actions with OIDC sign-in, plan comment on every pull request, apply gated behind approval in a `production` environment
+- [ ] **Pipeline:** GitHub Actions with OIDC sign-in (immutable subjects), plan comment on every pull request, apply gated behind approval in a `production` environment
+- [ ] **Drift detection:** daily scheduled plan that opens an issue when the tenant no longer matches the code
 - [ ] **Reusable module:** one `ca-policy` module called with `for_each`, existing policies moved in state with `moved` blocks (plan shows 0 to destroy)
 - [ ] **Finish the breakglass switch:** remove the direct user exclusion so the group is the only exclusion, and confirm with `plan`
 - [ ] **Teardown:** `terraform destroy` before the lab tenant's trial ends

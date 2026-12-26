@@ -1,0 +1,52 @@
+name: destroy
+
+# Teardown for the lab tenant before the trial ends. Manual only, on main, behind the same
+# approval gate as apply, and the run must be started with the exact confirmation phrase.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy entra-ca-baseline" to confirm'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-refs/heads/main
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    name: Destroy (manual, needs approval)
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'destroy entra-ca-baseline'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
+      TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: terraform init
+
+      - name: terraform plan -destroy
+        run: |
+          terraform plan -destroy -no-color -lock-timeout=5m -out=tfplan > /dev/null
+          terraform show -no-color tfplan | grep -E '^Plan:' >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: terraform apply (destroy)
+        run: terraform apply -no-color -lock-timeout=5m tfplan > /dev/null

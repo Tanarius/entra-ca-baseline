@@ -1,0 +1,92 @@
+name: drift
+
+# Once a day, plan against the tenant. If someone changed a policy in the portal,
+# the plan isn't empty: open (or update) an issue. When the drift is gone, close it.
+on:
+  schedule:
+    - cron: "17 13 * * *" # 13:17 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-refs/heads/main
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: Detect drift
+    runs-on: ubuntu-latest
+    # Plan-only environment, main branch only. Its federated credential trusts only this environment.
+    environment: drift-check
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
+      TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: terraform init
+
+      # -detailed-exitcode: 0 = no changes, 1 = error, 2 = drift.
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan > /dev/null
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          if [ "$code" -eq 2 ]; then
+            {
+              echo "Scheduled plan found differences between the code and the tenant."
+              echo
+              terraform show -no-color tfplan | grep -E '^Plan:' || true
+              echo
+              terraform show -json tfplan | jq -r '.resource_changes[]? | select(.change.actions != ["no-op"]) | "- `\(.address)`: \(.change.actions | join(", "))"'
+              echo
+              echo "Fix it by updating the code through a pull request, or by running the apply workflow to put the tenant back."
+              echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            } > drift.md
+            cat drift.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No drift." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Open, update or close the drift issue
+        uses: actions/github-script@v7
+        env:
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const title = 'Drift detected: Conditional Access differs from code';
+            const { owner, repo } = context.repo;
+            const open = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', labels: 'drift' });
+            const existing = open.find(i => i.title === title);
+            if (process.env.EXITCODE === '2') {
+              const body = fs.readFileSync('drift.md', 'utf8');
+              if (existing) {
+                await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
+              } else {
+                await github.rest.issues.create({ owner, repo, title, body, labels: ['drift'] });
+              }
+            } else if (existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: 'Latest scheduled plan shows no drift. Closing.' });
+              await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: 'closed' });
+            }

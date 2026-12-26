@@ -1,8 +1,8 @@
 name: terraform
 
-# check: every pull request, every push to main, every manual run
-# plan:  pull requests only, posts a short summary to the PR
-# apply: manual only, and waits for approval in the "production" environment
+# check: every pull request, every push to main, every manual run. Needs no credentials.
+# plan:  pull requests only. Signs in to Entra with OIDC and posts a short summary to the PR.
+# apply: manual only, on main, and waits for approval in the "production" environment.
 on:
   pull_request:
     branches: [main]
@@ -10,51 +10,66 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# id-token: write lets a run ask GitHub for a short-lived OIDC token.
-# Entra trusts that token through a federated credential, so no client secret is stored here.
+# Least privilege: nothing by default, each job asks only for what it uses.
 permissions:
-  id-token: write
   contents: read
-  pull-requests: write
 
-# Never let two runs on the same branch overlap. HCP Terraform's state lock is the second safety net.
+# One run at a time per branch. HCP Terraform's state lock is the second safety net.
 concurrency:
   group: terraform-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   TF_IN_AUTOMATION: "true"
-  ARM_USE_OIDC: "true"
-  ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID }}
-  ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
-  TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
+  TF_INPUT: "false"
 
 jobs:
   check:
-    name: Format, init, validate
+    name: Format, lint, validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: hashicorp/setup-terraform@v3
         with:
-          cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
           terraform_wrapper: false
 
       - name: terraform fmt
-        run: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive -diff
 
-      - name: terraform init
-        run: terraform init -input=false
+      # -backend=false skips HCP Terraform entirely, so this job needs no token or secret
+      # and is safe to run on any pull request.
+      - name: terraform init (no backend)
+        run: terraform init -backend=false
 
       - name: terraform validate
         run: terraform validate
 
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          github_token: ${{ github.token }}
+
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init
+          tflint --recursive --format compact
+
   plan:
     name: Plan (pull request)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     needs: check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the run request a short-lived OIDC token; Entra trusts it via a federated credential
+      pull-requests: write # to post the plan summary
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
+      TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,16 +79,19 @@ jobs:
           terraform_wrapper: false
 
       - name: terraform init
-        run: terraform init -input=false
+        run: terraform init
 
       - name: terraform plan
-        run: terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan > /dev/null
+        run: terraform plan -no-color -lock-timeout=5m -out=tfplan > /dev/null
 
       # The repo is public, so PR comments and logs are public too.
-      # Post only the summary line and the resource addresses, never the raw plan (it shows object IDs).
+      # Only the summary line and resource addresses are posted, never the raw plan (it shows object IDs).
       - name: Summarize plan
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           {
+            echo "<!-- terraform-plan-summary -->"
             echo "### Terraform plan"
             echo
             terraform show -no-color tfplan | grep -E '^(Plan:|No changes\.)' || true
@@ -85,29 +103,45 @@ jobs:
                 | "- moved `\(.previous_address)` to `\(.address)`"] as $moved
               | (if ($changed | length) > 0 then "**Changes**\n" + ($changed | join("\n")) + "\n" else "" end)
               + (if ($moved | length) > 0 then "\n**Moved in state**\n" + ($moved | join("\n")) else "" end)'
+            echo
+            echo "<sub>Commit ${HEAD_SHA::7}. Apply runs only from main, after approval.</sub>"
           } > plan-summary.md
           cat plan-summary.md >> "$GITHUB_STEP_SUMMARY"
 
+      # One comment per pull request, updated on every push instead of piling up.
       - name: Comment on the pull request
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
             const body = fs.readFileSync('plan-summary.md', 'utf8');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body,
-            });
+            const marker = '<!-- terraform-plan-summary -->';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(c => c.user.type === 'Bot' && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
 
   apply:
     name: Apply (manual, needs approval)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest
-    # The production environment has a required reviewer, so this job waits for approval.
+    # The production environment has a required reviewer and only allows main, so this job
+    # waits for approval. Its federated credential trusts only this environment.
     environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
+      TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -117,12 +151,13 @@ jobs:
           terraform_wrapper: false
 
       - name: terraform init
-        run: terraform init -input=false
+        run: terraform init
 
+      # Apply exactly the plan that was just made and shown, nothing re-computed in between.
       - name: terraform plan
         run: |
-          terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan > /dev/null
+          terraform plan -no-color -lock-timeout=5m -out=tfplan > /dev/null
           terraform show -no-color tfplan | grep -E '^(Plan:|No changes\.)' >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: terraform apply
-        run: terraform apply -input=false -no-color -lock-timeout=5m tfplan > /dev/null
+        run: terraform apply -no-color -lock-timeout=5m tfplan > /dev/null
