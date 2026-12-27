@@ -33,7 +33,7 @@ jobs:
       ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
       TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: hashicorp/setup-terraform@v4
         with:
