@@ -104,7 +104,7 @@ jobs:
 
       # One comment per pull request, updated on every push instead of piling up.
       - name: Comment on the pull request
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
