@@ -6,8 +6,11 @@ def changed_attrs: . as $c
   | ([$b | paths(type != "object" and type != "array")] + [$a | paths(type != "object" and type != "array")]
      + [$b | paths(. == [] or . == {})] + [$a | paths(. == [] or . == {})])
   | unique
-  | map(. as $p | select(($b | getpath($p)) != ($a | getpath($p))))
-  | map(map(select(type == "string")) | join("."))
+  | map(. as $p | select(($b | getpath($p)) != ($a | getpath($p)))
+        | (map(select(type == "string")) | join(".")) as $name
+        | if ($b | getpath($p)) == null then "\($name) added"
+          elif ($a | getpath($p)) == null then "\($name) removed"
+          else "\($name) changed" end)
   | unique | join(", ");
 [.resource_changes[]? | select(.change.actions != ["no-op"])
   | "- `\(.address)`: \(.change.actions | join(", "))"
