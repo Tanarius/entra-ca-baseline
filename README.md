@@ -99,7 +99,9 @@ Always read `terraform plan` before applying, and confirm breakglass stays exclu
 
 ## Screenshots
 
-Taken after all three policies were applied. Before the lab started, only the first two existed (built by hand) and breakglass was excluded as a single user.
+### Phase 1: the baseline as code
+
+Taken after all three policies were applied from a laptop. Before the lab started, only the first two existed (built by hand) and breakglass was excluded as a single user. Phase 2 later removed the direct user exclusion, so the group is now the only exclusion point.
 
 **The baseline in the portal:** one policy enforced, two report-only.
 
@@ -120,6 +122,24 @@ Taken after all three policies were applied. Before the lab started, only the fi
 **Code and tenant in sync:** `terraform plan` after the final apply.
 
 ![terraform plan: no changes](docs/screenshots/05-plan-no-changes.png)
+
+### Phase 2: the pipeline
+
+**A plan on every pull request:** the module refactor. Three policies moved into one reusable module, renamed in state, and nothing destroyed or rebuilt in the tenant. Reviewers see exactly what will change before anyone approves.
+
+![Pull request plan comment: 3 moved, 0 to destroy](docs/screenshots/06-pr-plan-moved.png)
+
+**Nothing applies without approval:** the apply job waits on the `production` environment until a reviewer approves it, and it only runs from `main`.
+
+![Apply run approved through the production environment](docs/screenshots/07-apply-approval-gate.png)
+
+**The pipeline runs, every time:** formatting, linting and validation on every push, a plan on every pull request, a gated apply on main.
+
+![GitHub Actions runs](docs/screenshots/08-actions-runs.png)
+
+**No stored secret:** GitHub signs in to Entra with federated credentials, one per job (pull request, production apply, drift check). Each run gets a short-lived token, and Entra only trusts runs from this repository.
+
+![Federated credentials on the terraform-ca app](docs/screenshots/09-federated-credentials.png)
 
 ## Roadmap
 
