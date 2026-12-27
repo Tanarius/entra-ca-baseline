@@ -14,9 +14,7 @@ resource "azuread_conditional_access_policy" "require_mfa_all_users" {
     }
 
     users {
-      included_users = ["All"]
-      # Belt and braces while switching: excluded directly AND via the group.
-      excluded_users  = [var.breakglass_object_id]
+      included_users  = ["All"]
       excluded_groups = [azuread_group.ca_exclude_breakglass.object_id]
     }
   }
@@ -41,9 +39,7 @@ resource "azuread_conditional_access_policy" "block_legacy_auth" {
     }
 
     users {
-      included_users = ["All"]
-      # Belt and braces while switching: excluded directly AND via the group.
-      excluded_users  = [var.breakglass_object_id]
+      included_users  = ["All"]
       excluded_groups = [azuread_group.ca_exclude_breakglass.object_id]
     }
   }
