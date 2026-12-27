@@ -28,9 +28,9 @@ jobs:
     name: Format, lint, validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
 
@@ -45,7 +45,7 @@ jobs:
       - name: terraform validate
         run: terraform validate
 
-      - uses: terraform-linters/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@v6
         with:
           github_token: ${{ github.token }}
 
@@ -71,9 +71,9 @@ jobs:
       ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
       TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
           terraform_wrapper: false
@@ -96,13 +96,7 @@ jobs:
             echo
             terraform show -no-color tfplan | grep -E '^(Plan:|No changes\.)' || true
             echo
-            terraform show -json tfplan | jq -r '
-              [.resource_changes[]? | select(.change.actions != ["no-op"])
-                | "- `\(.address)`: \(.change.actions | join(", "))"] as $changed
-              | [.resource_changes[]? | select(.previous_address != null)
-                | "- moved `\(.previous_address)` to `\(.address)`"] as $moved
-              | (if ($changed | length) > 0 then "**Changes**\n" + ($changed | join("\n")) + "\n" else "" end)
-              + (if ($moved | length) > 0 then "\n**Moved in state**\n" + ($moved | join("\n")) else "" end)'
+            terraform show -json tfplan | jq -r -f .github/scripts/plan-summary.jq
             echo
             echo "<sub>Commit ${HEAD_SHA::7}. Apply runs only from main, after approval.</sub>"
           } > plan-summary.md
@@ -110,7 +104,7 @@ jobs:
 
       # One comment per pull request, updated on every push instead of piling up.
       - name: Comment on the pull request
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const fs = require('fs');
@@ -143,9 +137,9 @@ jobs:
       ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
       TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
           terraform_wrapper: false

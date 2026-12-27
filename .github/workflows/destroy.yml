@@ -33,9 +33,9 @@ jobs:
       ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
       TF_VAR_breakglass_object_id: ${{ vars.BREAKGLASS_OBJECT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
           terraform_wrapper: false
