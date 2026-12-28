@@ -33,6 +33,17 @@ locals {
       included_roles    = values(local.admin_role_template_ids)
       built_in_controls = ["mfa"]
     }
+
+    # Every user, every resource, must sign in from a device Intune marks as compliant. Report-only:
+    # the sign-in logs show who would be blocked before anything is enforced.
+    require_compliant_device = {
+      display_name      = "Require compliant device"
+      state             = "enabledForReportingButNotEnforced"
+      client_app_types  = ["all"]
+      included_users    = ["All"]
+      included_roles    = null
+      built_in_controls = ["compliantDevice"]
+    }
   }
 }
 
