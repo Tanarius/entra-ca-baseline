@@ -18,7 +18,7 @@ The first two policies were built by hand in the Entra admin center. They were *
 ## Safety choices
 
 - **Report-only for anything new.** New policies use `enabledForReportingButNotEnforced`, so their impact shows up in the sign-in logs before anything is enforced. The one policy already on stays on.
-- **Breakglass is always excluded.** An emergency-access account sits outside every policy so the tenant can never be fully locked out. It is excluded through a dedicated group (`CA - Exclude - Breakglass`). During the switch the direct user exclusion was kept alongside the group, so breakglass was never covered at any point; once the group was in place everywhere, the direct exclusion was removed.
+- **Breakglass is always excluded.** An emergency-access account sits outside every policy so the tenant can never be fully locked out. It is excluded through a dedicated group (`CA - Exclude - Breakglass`). During the switch the direct user exclusion was kept alongside the group, so breakglass stayed outside every policy the whole time. Once the group was in place everywhere, the direct exclusion was removed.
 - **A separate, least-privilege app.** Terraform signs in as its own app registration with only the Graph permissions it needs (`Policy.ReadWrite.ConditionalAccess`, `Policy.Read.All`, `Group.ReadWrite.All`), not as a person's admin account.
 - **No secrets or tenant details in git.** Locally, credentials come from the `ARM_CLIENT_ID`, `ARM_TENANT_ID` and `ARM_CLIENT_SECRET` environment variables. In the pipeline there is no Entra secret at all (see [Pipeline](#pipeline)). Tenant-specific IDs live in a gitignored `terraform.tfvars` or in GitHub repository variables. State lives in HCP Terraform, not in git.
 
@@ -38,7 +38,7 @@ The first two policies were built by hand in the Entra admin center. They were *
 | `modules/ca-policy/` | Reusable module for one Conditional Access policy. Defaults to report-only and refuses an empty exclusion list, so no policy can ship without the breakglass group. |
 | `moved.tf` | `moved` blocks that told Terraform the existing policies now live inside the module, so it moved them in state instead of destroying and recreating them. |
 | `groups.tf` | The `CA - Exclude - Breakglass` security group and its breakglass member. |
-| `outputs.tf` | Prints each policy's display name and state after every apply (`terraform output` any time). |
+| `outputs.tf` | Each policy's display name and state, readable with `terraform output`. |
 | `locals.tf` | Readable map of the six admin role template IDs, verified against Microsoft's built-in roles reference. |
 
 ## Pipeline
@@ -62,7 +62,7 @@ flowchart LR
 | Workflow | Runs on | What it does |
 |---|---|---|
 | `terraform.yml` / check | Every pull request and push | `fmt -check`, `init -backend=false`, `validate`, `tflint`. Needs no token or secret, so it is safe on any PR. |
-| `terraform.yml` / plan | Pull requests from this repo | Signs in with OIDC, runs `plan`, and keeps one comment on the PR updated with the summary line and resource addresses. The raw plan is never posted, because the repo is public and it shows object IDs. |
+| `terraform.yml` / plan | Pull requests from this repo (Dependabot PRs skip it, since they get no access to secrets) | Signs in with OIDC, runs `plan`, and keeps one comment on the PR updated with the summary line and resource addresses. The raw plan is never posted, because the repo is public and it shows object IDs. |
 | `terraform.yml` / apply | Manual (`workflow_dispatch`) on `main` | Waits for approval in the `production` environment, then applies exactly the plan it just showed. Apply never runs on a pull request. |
 | `drift.yml` | Daily, or manual | Plan with `-detailed-exitcode`. If the tenant no longer matches the code (someone edited a policy in the portal), it opens an issue labelled `drift`, and closes it once the drift is gone. |
 | `destroy.yml` | Manual, with a typed confirmation | Teardown before the lab tenant's trial ends. Same approval gate as apply. |
@@ -78,7 +78,7 @@ The federated credentials use GitHub's **immutable subject** format, which inclu
 | Where | Name | Notes |
 |---|---|---|
 | Entra, Terraform app, federated credentials | Pull request; Environment `production`; Environment `drift-check` | Issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, immutable subjects |
-| GitHub repository variables | `ARM_CLIENT_ID`, `ARM_TENANT_ID`, `BREAKGLASS_OBJECT_ID` | Identifiers, not credentials |
+| GitHub repository variables | `ARM_CLIENT_ID`, `ARM_TENANT_ID`, `BREAKGLASS_OBJECT_ID` | Identifiers, not credentials. Variables are not masked, so they appear in the Actions logs, which are public on a public repo. In a production repo I would store them as secrets so the logs hide them. |
 | GitHub repository secret | `TF_API_TOKEN` | HCP Terraform token for state |
 | GitHub environment `production` | Required reviewer, `main` only, no admin bypass | Gates apply and destroy |
 | GitHub environment `drift-check` | `main` only | Plan-only drift detection |
@@ -193,7 +193,7 @@ Taken after all three policies were applied from a laptop. Before the lab starte
 - [x] **Import the two existing policies:** `import` blocks plus `terraform plan -generate-config-out`, tidied into `policies.tf` until `plan` reports no changes
 - [x] **Breakglass exclusion group:** `groups.tf` with the group and its member, added to both policies alongside the direct user exclusion
 - [x] **Require MFA for admins:** new report-only policy targeting the six admin role template IDs (Global, Privileged Role, Security, Conditional Access, Exchange and User Administrator), held in a readable `locals.tf` map
-- [x] **Outputs and drift:** each policy's name and state as outputs, plus a drift demo (change a setting in the portal and watch `plan` catch it)
+- [x] **Outputs:** each policy's name and state as outputs
 - [x] **Cross-check with my own tooling:** compare the deployed policies against the `conditional_access_summary` tool in my [m365-admin MCP server](#related), so a second, independent reader confirms the code matches the tenant
 - [x] **Screenshots** (after state; the before state is described above)
 - [x] **Remote state:** HCP Terraform workspace in Local execution mode, local state migrated, `plan` still reports no changes
@@ -211,4 +211,5 @@ This lab pairs with my **m365-admin MCP server**, a set of read-only Microsoft 3
 ## Limits
 
 - Entra ID **P1** only, so no risk-based (Identity Protection) policies.
-- A **lab tenant**, not production. Real rollouts need staged report-only review, named locations, device compliance and change control.
+- A **lab tenant**, not production. Real rollouts need staged report-only review, named locations and change control.
+- **Require compliant device** is report-only on purpose. The lab has no Intune compliance policies or enrolled devices, so turning it on would block every sign-in except breakglass.
