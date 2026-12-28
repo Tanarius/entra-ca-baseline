@@ -23,7 +23,7 @@ run "defaults_to_report_only" {
   }
 
   assert {
-    condition     = azuread_conditional_access_policy.this.conditions[0].users[0].excluded_groups == ["00000000-0000-0000-0000-000000000001"]
+    condition     = toset(azuread_conditional_access_policy.this.conditions[0].users[0].excluded_groups) == toset(["00000000-0000-0000-0000-000000000001"])
     error_message = "The module must pass the exclusion groups through to the policy unchanged."
   }
 }

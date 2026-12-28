@@ -1,7 +1,15 @@
 # Offline tests for the whole baseline. A mock azuread provider stands in for Entra, so
 # these run in CI with no credentials and never touch a tenant. Run with: terraform test
 
-mock_provider "azuread" {}
+mock_provider "azuread" {
+  # The mock makes up random strings for computed values, but azuread_group_member checks
+  # that the group ID is a real GUID. Give the mock group a fixed, valid one.
+  mock_resource "azuread_group" {
+    defaults = {
+      object_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    }
+  }
+}
 
 variables {
   breakglass_object_id = "11111111-2222-3333-4444-555555555555"
