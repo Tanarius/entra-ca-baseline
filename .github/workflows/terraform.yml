@@ -58,7 +58,12 @@ jobs:
 
   plan:
     name: Plan (pull request)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Same-repo pull requests only. Dependabot PRs are skipped: GitHub gives them no access to
+    # Actions secrets, so they can't reach HCP Terraform. The check job still validates them.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     needs: check
     runs-on: ubuntu-latest
     permissions:
