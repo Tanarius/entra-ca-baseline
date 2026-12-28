@@ -2,7 +2,7 @@
 
 A Microsoft Entra ID **Conditional Access baseline managed as code with Terraform**, built in a lab tenant as a hands-on way to learn Terraform and identity-as-code.
 
-> **Status:** Phase 1 and Phase 2 are done. Phase 1 brought the existing policies under Terraform from a laptop. Phase 2 moved state to HCP Terraform and put every change through a GitHub Actions pipeline that signs in to Entra with OIDC, so no Entra secret is stored in GitHub. Drift detection was tested against the live tenant (see [Tested against the live tenant](#tested-against-the-live-tenant)). The lab tenant is torn down on December 28, 2026, when its trial ends.
+> **Status:** Phase 1 and Phase 2 are done. Phase 1 brought the existing policies under Terraform from a laptop. Phase 2 moved state to HCP Terraform and put every change through a GitHub Actions pipeline that signs in to Entra with OIDC, so no Entra secret is stored in GitHub. Drift detection and adding a policy through the module were both tested against the live tenant (see [Tested against the live tenant](#tested-against-the-live-tenant)). The lab tenant is torn down on December 28, 2026, when its trial ends.
 
 ## What it manages
 
@@ -117,6 +117,31 @@ To prove the drift check works, I made an unreviewed change in the portal and le
 
 Terraform does not stop someone with the Conditional Access Administrator role from editing a policy in the portal. It finds the change on the next run. To prevent edits outright, keep that role to very few people and make it eligible through PIM rather than permanently assigned.
 
+### Adding a policy through the module
+
+The module was built so that a new policy is one map entry instead of a copied resource block. To prove it, I added a fourth policy the same way a team member would.
+
+1. I added a `require_compliant_device` entry to `ca_policies` in `policies.tf`: every user, every resource, grant control `compliantDevice`, report-only. The module supplied the breakglass group exclusion and checked the inputs.
+2. I opened pull request [#8](https://github.com/Tanarius/entra-ca-baseline/pull/8). The check job passed, and the plan comment showed 1 to add, 0 to change, 0 to destroy, so no existing policy was touched.
+3. I merged it, started the apply workflow on `main`, and approved it in the `production` environment. The apply created the policy in report-only.
+
+![Pull request #8 plan: 1 to add, nothing changed or destroyed](docs/screenshots/12-new-policy-plan.png)
+
+![The four policies in the Entra admin center after the apply](docs/screenshots/13-four-policies-in-entra.png)
+
+### Cross-check with my MCP server
+
+After the apply, I ran the `conditional_access_summary` tool from my [m365-admin MCP server](#related) against the same tenant. It reads the policies through Microsoft Graph and has no connection to Terraform, so it is an independent check that the tenant matches the code.
+
+| Policy | State it reported | Grant control | Exclusions |
+|---|---|---|---|
+| Require MFA for all users | enabled | mfa | 1 (the breakglass group) |
+| Block legacy authentication | report-only | block | 1 |
+| Require MFA for admin roles | report-only | mfa | 1 |
+| Require compliant device | report-only | compliantDevice | 1 |
+
+It also reported that MFA is required for all users, and that legacy authentication is **not** blocked yet because that policy is still report-only. That matches the design: the next real step would be reviewing the report-only sign-in logs and turning the legacy auth block on.
+
 ## Screenshots
 
 ### Phase 1: the baseline as code
@@ -175,7 +200,7 @@ Taken after all three policies were applied from a laptop. Before the lab starte
 - [x] **Pipeline:** GitHub Actions with OIDC sign-in (immutable subjects), plan comment on every pull request, apply gated behind approval in a `production` environment
 - [x] **Drift detection:** daily scheduled plan that opens an issue when the tenant no longer matches the code, tested live with a portal edit (issue #7)
 - [x] **Reusable module:** one `ca-policy` module called with `for_each`, existing policies moved in state with `moved` blocks (plan showed 3 moved, 0 to destroy)
-- [ ] **Add a policy through the module:** a fourth, report-only policy (require compliant device) added as one map entry through a pull request
+- [x] **Add a policy through the module:** a fourth, report-only policy (require compliant device) added as one map entry through pull request #8, applied after approval
 - [x] **Finish the breakglass switch:** remove the direct user exclusion so the group is the only exclusion, and confirm with `plan`
 - [ ] **Teardown:** `terraform destroy` before the lab tenant's trial ends
 
