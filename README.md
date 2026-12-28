@@ -40,6 +40,8 @@ The first two policies were built by hand in the Entra admin center. They were *
 | `groups.tf` | The `CA - Exclude - Breakglass` security group and its breakglass member. |
 | `outputs.tf` | Each policy's display name and state, readable with `terraform output`. |
 | `locals.tf` | Readable map of the six admin role template IDs, verified against Microsoft's built-in roles reference. |
+| `tests/` | Offline `terraform test` files with a mock provider. They check that every policy excludes breakglass, that only one policy is enforced, and the module's guardrails. See [Tests](#tests). |
+| `docs/adr/` | Architecture decision records: why each major choice was made, what else was considered, and the trade-offs. |
 
 ## Pipeline
 
@@ -47,7 +49,7 @@ Changes go through a pull request, the same way a team would run it. Nothing in 
 
 ```mermaid
 flowchart LR
-    PR[Pull request] --> C[check<br/>fmt, validate, tflint<br/>no credentials]
+    PR[Pull request] --> C[check<br/>fmt, validate, test, tflint<br/>no credentials]
     C --> P[plan<br/>OIDC sign-in<br/>summary posted to PR]
     P --> M[Merge to main]
     M --> A[apply<br/>manual run]
@@ -61,7 +63,7 @@ flowchart LR
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `terraform.yml` / check | Every pull request and push | `fmt -check`, `init -backend=false`, `validate`, `tflint`. Needs no token or secret, so it is safe on any PR. |
+| `terraform.yml` / check | Every pull request and push | `fmt -check`, `init -backend=false`, `validate`, `terraform test`, `tflint`. Needs no token or secret, so it is safe on any PR. |
 | `terraform.yml` / plan | Pull requests from this repo (Dependabot PRs skip it, since they get no access to secrets) | Signs in with OIDC, runs `plan`, and keeps one comment on the PR updated with the summary line and resource addresses. The raw plan is never posted, because the repo is public and it shows object IDs. |
 | `terraform.yml` / apply | Manual (`workflow_dispatch`) on `main` | Waits for approval in the `production` environment, then applies exactly the plan it just showed. Apply never runs on a pull request. |
 | `drift.yml` | Daily, or manual | Plan with `-detailed-exitcode`. If the tenant no longer matches the code (someone edited a policy in the portal), it opens an issue labelled `drift`, and closes it once the drift is gone. |
@@ -99,6 +101,21 @@ terraform apply
 Always read `terraform plan` before applying, and confirm breakglass stays excluded from every policy.
 
 Local runs were how Phase 1 was built. Since Phase 2, changes go through a pull request and the pipeline instead, and a local `plan` is only used to check that a laptop matches `main`.
+
+## Tests
+
+`terraform test` runs in the check job on every push and pull request. A mock `azuread` provider stands in for Entra, so the tests need no credentials and never touch a tenant.
+
+| Test file | What it checks |
+|---|---|
+| `tests/baseline.tftest.hcl` | Every policy excludes the breakglass group, and the breakglass user is its member. Only Require MFA for all users is enforced; every other policy is report-only. A breakglass ID with capitals, or one that isn't a GUID, is rejected. |
+| `tests/module_guardrails.tftest.hcl` | The `ca-policy` module defaults to report-only, passes exclusion groups through unchanged, and refuses an empty exclusion list or an unknown state. |
+
+If a change breaks one of these rules, the check fails before anyone reviews the pull request. Turning on another policy means updating the "only one enforced" test in the same pull request, on purpose. Why mocks and not the live tenant: [ADR 0009](docs/adr/0009-offline-policy-tests.md).
+
+## Why it's built this way
+
+Each major choice has a short decision record in [docs/adr](docs/adr/README.md): importing instead of recreating, the breakglass group, report-only first, HCP Terraform for state, OIDC instead of a secret, the approval gate, the module with moved blocks, drift detection, and the offline tests.
 
 ## Tested against the live tenant
 

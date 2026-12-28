@@ -45,6 +45,10 @@ jobs:
       - name: terraform validate
         run: terraform validate
 
+      # Policy tests run against a mock provider: no credentials, no tenant.
+      - name: terraform test
+        run: terraform test
+
       - uses: terraform-linters/setup-tflint@v6
         with:
           github_token: ${{ github.token }}
