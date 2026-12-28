@@ -2,7 +2,7 @@
 
 A Microsoft Entra ID **Conditional Access baseline managed as code with Terraform**, built in a lab tenant as a hands-on way to learn Terraform and identity-as-code.
 
-> **Status: in progress.** Phase 1 is done: all three policies are managed by Terraform, breakglass is excluded via a dedicated group, and `terraform plan` reports no changes. Phase 2 adds remote state in HCP Terraform and a GitHub Actions pipeline that signs in to Entra with OIDC (no client secret in GitHub). See [Roadmap](#roadmap).
+> **Status:** Phase 1 and Phase 2 are done. Phase 1 brought the existing policies under Terraform from a laptop. Phase 2 moved state to HCP Terraform and put every change through a GitHub Actions pipeline that signs in to Entra with OIDC, so no Entra secret is stored in GitHub. Drift detection was tested against the live tenant (see [Tested against the live tenant](#tested-against-the-live-tenant)). The lab tenant is torn down on December 28, 2026, when its trial ends.
 
 ## What it manages
 
@@ -10,9 +10,10 @@ A Microsoft Entra ID **Conditional Access baseline managed as code with Terrafor
 |---|---|---|
 | Require MFA for all users | **On** (already enforced in the tenant) | Every user, every resource, must complete MFA. Breakglass is excluded. |
 | Block legacy authentication | Report-only | Blocks Exchange ActiveSync and "other clients" (protocols that can't do MFA). Breakglass is excluded. |
-| Require MFA for admin roles | Report-only (new) | Targets six privileged directory roles. Breakglass is excluded. |
+| Require MFA for admin roles | Report-only | Targets six privileged directory roles. Breakglass is excluded. |
+| Require compliant device | Report-only (added in Phase 2) | Every user, every resource, must sign in from a device Intune marks as compliant. Breakglass is excluded. |
 
-The first two policies were built by hand in the Entra admin center. They were **imported** into Terraform rather than recreated, so Terraform took ownership without duplicating them.
+The first two policies were built by hand in the Entra admin center. They were **imported** into Terraform rather than recreated, so Terraform took ownership without duplicating them. The third was created by Terraform in Phase 1, and the fourth was added through a pull request in Phase 2.
 
 ## Safety choices
 
@@ -33,7 +34,7 @@ The first two policies were built by hand in the Entra admin center. They were *
 | `.terraform.lock.hcl` | Locks the exact provider version and checksum so every run uses the same build. |
 | `variables.tf` | Declares `breakglass_object_id` with no default, so Terraform won't run without it. |
 | `terraform.tfvars.example` | Placeholder showing which values to supply. Copy it to `terraform.tfvars`. |
-| `policies.tf` | The three Conditional Access policies as a `locals` map, passed to the module with `for_each`. |
+| `policies.tf` | The four Conditional Access policies as a `locals` map, passed to the module with `for_each`. |
 | `modules/ca-policy/` | Reusable module for one Conditional Access policy. Defaults to report-only and refuses an empty exclusion list, so no policy can ship without the breakglass group. |
 | `moved.tf` | `moved` blocks that told Terraform the existing policies now live inside the module, so it moved them in state instead of destroying and recreating them. |
 | `groups.tf` | The `CA - Exclude - Breakglass` security group and its breakglass member. |
@@ -97,6 +98,25 @@ terraform apply
 
 Always read `terraform plan` before applying, and confirm breakglass stays excluded from every policy.
 
+Local runs were how Phase 1 was built. Since Phase 2, changes go through a pull request and the pipeline instead, and a local `plan` is only used to check that a laptop matches `main`.
+
+## Tested against the live tenant
+
+### Drift detection
+
+To prove the drift check works, I made an unreviewed change in the portal and let the pipeline find it.
+
+1. In the Entra admin center, I opened **Require MFA for admin roles** and added a seventh role, Helpdesk Administrator, then saved. This is the kind of quick portal edit that skips review. The policy is report-only, so nothing was enforced on anyone.
+2. I ran the `drift` workflow by hand from the Actions tab. Its plan exited with code 2 (differences found), and it opened issue [#7](https://github.com/Tanarius/entra-ca-baseline/issues/7), labelled `drift`. The issue names the policy and the attribute that changed (`included_roles`) without posting any role or object IDs. It reads "removed" because applying the code would take the extra role back out.
+3. I reverted the edit in the portal, which is one of the two fixes the issue offers. The other is to run the apply workflow and let the code put the tenant back.
+4. I ran `drift` again. The plan came back clean, and the workflow commented on the issue and closed it.
+
+![The portal edit: a seventh role added outside of Terraform](docs/screenshots/10-drift-portal-edit.png)
+
+![Issue #7: opened by the drift check, then closed once the tenant matched the code again](docs/screenshots/11-drift-issue-opened-and-closed.png)
+
+Terraform does not stop someone with the Conditional Access Administrator role from editing a policy in the portal. It finds the change on the next run. To prevent edits outright, keep that role to very few people and make it eligible through PIM rather than permanently assigned.
+
 ## Screenshots
 
 ### Phase 1: the baseline as code
@@ -151,10 +171,11 @@ Taken after all three policies were applied from a laptop. Before the lab starte
 - [x] **Outputs and drift:** each policy's name and state as outputs, plus a drift demo (change a setting in the portal and watch `plan` catch it)
 - [x] **Cross-check with my own tooling:** compare the deployed policies against the `conditional_access_summary` tool in my [m365-admin MCP server](#related), so a second, independent reader confirms the code matches the tenant
 - [x] **Screenshots** (after state; the before state is described above)
-- [ ] **Remote state:** HCP Terraform workspace in Local execution mode, local state migrated, `plan` still reports no changes
-- [ ] **Pipeline:** GitHub Actions with OIDC sign-in (immutable subjects), plan comment on every pull request, apply gated behind approval in a `production` environment
-- [ ] **Drift detection:** daily scheduled plan that opens an issue when the tenant no longer matches the code
-- [ ] **Reusable module:** one `ca-policy` module called with `for_each`, existing policies moved in state with `moved` blocks (plan shows 0 to destroy)
+- [x] **Remote state:** HCP Terraform workspace in Local execution mode, local state migrated, `plan` still reports no changes
+- [x] **Pipeline:** GitHub Actions with OIDC sign-in (immutable subjects), plan comment on every pull request, apply gated behind approval in a `production` environment
+- [x] **Drift detection:** daily scheduled plan that opens an issue when the tenant no longer matches the code, tested live with a portal edit (issue #7)
+- [x] **Reusable module:** one `ca-policy` module called with `for_each`, existing policies moved in state with `moved` blocks (plan showed 3 moved, 0 to destroy)
+- [ ] **Add a policy through the module:** a fourth, report-only policy (require compliant device) added as one map entry through a pull request
 - [x] **Finish the breakglass switch:** remove the direct user exclusion so the group is the only exclusion, and confirm with `plan`
 - [ ] **Teardown:** `terraform destroy` before the lab tenant's trial ends
 

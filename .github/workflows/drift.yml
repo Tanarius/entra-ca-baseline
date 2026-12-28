@@ -54,7 +54,7 @@ jobs:
           if [ "$code" -eq 1 ]; then exit 1; fi
           if [ "$code" -eq 2 ]; then
             {
-              echo "Scheduled plan found differences between the code and the tenant."
+              echo "The drift check found differences between the code and the tenant."
               echo
               terraform show -no-color tfplan | grep -E '^Plan:' || true
               echo
@@ -87,6 +87,6 @@ jobs:
                 await github.rest.issues.create({ owner, repo, title, body, labels: ['drift'] });
               }
             } else if (existing) {
-              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: 'Latest scheduled plan shows no drift. Closing.' });
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: 'The latest drift check shows no drift. Closing.' });
               await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: 'closed' });
             }
