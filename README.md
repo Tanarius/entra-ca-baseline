@@ -121,7 +121,7 @@ Terraform does not stop someone with the Conditional Access Administrator role f
 
 The module was built so that a new policy is one map entry instead of a copied resource block. To prove it, I added a fourth policy the same way a team member would.
 
-1. I added a `require_compliant_device` entry to `ca_policies` in `policies.tf`: every user, every resource, grant control `compliantDevice`, report-only. Seven lines. The module supplied the breakglass group exclusion and checked the inputs.
+1. I added a `require_compliant_device` entry to `ca_policies` in `policies.tf`: every user, every resource, grant control `compliantDevice`, report-only. The module supplied the breakglass group exclusion and checked the inputs.
 2. I opened pull request [#8](https://github.com/Tanarius/entra-ca-baseline/pull/8). The check job passed, and the plan comment showed 1 to add, 0 to change, 0 to destroy, so no existing policy was touched.
 3. I merged it, started the apply workflow on `main`, and approved it in the `production` environment. The apply created the policy in report-only.
 
